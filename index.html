@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ArduCaser</title>
+<meta name="claude:search" content="Браузерная игра про открытие кейсов и апгрейд скинов на виртуальные монеты. Честные случайные числа с проверкой через SHA-256 и HMAC, прозрачные шансы и ожидаемая стоимость, история бросков. Вымышленные предметы, без реальных денег.">
+<style>
+  :root { --bg:#101216; --panel:#181b22; --line:#2a2f3a; --text:#e9e5dc; --muted:#8a8f9c;
+          --gold:#d8a94a; --ok:#7fb069; --bad:#d9573b; color-scheme:dark; }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) { --bg:#f2efe8; --panel:#fbfaf6; --line:#dcd7cb; --text:#1f1d19;
+      --muted:#6d6a62; --gold:#9a6c1a; --ok:#4b7a2c; --bad:#b5402a; color-scheme:light; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+         padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px); }
+  main { max-width:520px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:14px; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button { transition: transform .15s ease, border-color .2s ease, opacity .2s ease; }
+  button:active:not(:disabled) { transform: scale(.97); }
+  button:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+  h1 { font-size:1.4rem; margin:0; font-weight:700; }
+  h2 { font-size:.8rem; font-weight:600; color:var(--muted); margin:0 0 10px; }
+  .note { color:var(--muted); font-size:.75rem; margin:2px 0 0; }
+  .num { font-variant-numeric:tabular-nums; }
+  header { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; }
+  .balance { text-align:right; }
+  .balance b { display:block; font-size:1.5rem; color:var(--gold); }
+  .balance span { font-size:.7rem; color:var(--muted); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .btn { background:var(--gold); color:#1a1409; border:0; border-radius:10px; padding:10px 16px; font-weight:700; min-height:42px; }
+  .btn:active:not(:disabled) { transform:translateY(1px); }
+  .btn.wide { width:100%; }
+  .mini { background:transparent; border:1px solid var(--line); border-radius:8px; padding:6px 9px; font-size:.78rem; min-height:32px; }
+  .mini:hover:not(:disabled) { border-color:var(--gold); }
+  .mini.ok { border-color:var(--ok); color:var(--ok); }
+  .cases { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .case { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:4px; }
+  .case b { font-weight:600; }
+  .case .price { color:var(--gold); }
+  .case .meta { color:var(--muted); font-size:.75rem; }
+  .case .btn { margin-top:0; padding:8px; font-size:.85rem; min-height:36px; flex:1; }
+  .stage { display:flex; flex-direction:column; align-items:center; gap:6px; padding:6px 0 2px; text-align:center; }
+  .box { width:96px; height:96px; border-radius:16px; border:1px solid var(--line); display:grid; place-items:center; font-size:2.4rem; background:var(--bg); }
+  .stage .sn { font-weight:600; font-size:1.05rem; }
+  .stage .sm { color:var(--muted); font-size:.85rem; }
+  .odds { display:flex; gap:8px; margin-top:12px; }
+  .odds > div { flex:1; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px; text-align:center; }
+  .odds b { display:block; font-size:1.1rem; font-variant-numeric:tabular-nums; }
+  .odds span { font-size:.7rem; color:var(--muted); }
+  .mult { display:flex; align-items:center; gap:10px; margin-top:12px; }
+  .mult label { color:var(--muted); font-size:.85rem; }
+  .mult input { flex:1; accent-color:var(--gold); }
+  .mult b { min-width:36px; text-align:right; font-variant-numeric:tabular-nums; }
+  .list { display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto; }
+  .item { display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .item.sel { border-color:var(--gold); }
+  .item .l { display:flex; align-items:center; gap:10px; min-width:0; }
+  .item .ic { font-size:1.3rem; width:30px; text-align:center; }
+  .item .n { font-weight:600; font-size:.9rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item .p { color:var(--gold); font-size:.8rem; }
+  .acts { display:flex; gap:6px; }
+  .empty { color:var(--muted); text-align:center; padding:16px 8px; font-size:.9rem; }
+  .hist { display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto; font-size:.78rem; }
+  .hist > div { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:3px; }
+  .hist code { font-size:.7rem; color:var(--muted); word-break:break-all; }
+  .hist .verdict { font-size:.75rem; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; text-align:center; }
+  .stats b { display:block; font-size:1.05rem; font-variant-numeric:tabular-nums; }
+  .stats span { font-size:.7rem; color:var(--muted); }
+  @keyframes ovIn { from { opacity:0 } to { opacity:1 } }
+  .overlay { animation: ovIn .3s ease; position:fixed; inset:0; background:rgba(8,9,12,.92); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; gap:12px; z-index:50; }
+  .overlay h3 { margin:0; font-size:1rem; font-weight:600; }
+  .commit { font-size:.7rem; color:var(--muted); word-break:break-all; max-width:360px; text-align:center; }
+  .reel { width:100%; max-width:440px; height:104px; position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--line); background:var(--panel); }
+  .track { position:absolute; left:0; top:0; height:100%; display:flex; align-items:center; will-change:transform; }
+  .cell { flex:0 0 96px; height:84px; margin:0 5px; border-radius:10px; border:1px solid var(--line); background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:.72rem; text-align:center; }
+  .cell i { font-style:normal; font-size:1.4rem; }
+  .pointer { position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--gold); transform:translateX(-50%); z-index:2; }
+  .dial { position:relative; width:180px; height:180px; }
+  .dial svg { width:100%; height:100%; transform:rotate(-90deg); }
+  .dial circle.bg { fill:none; stroke:var(--line); stroke-width:12; }
+  .dial circle.zone { fill:none; stroke:var(--ok); stroke-width:12; }
+  .dial circle.glow { fill:none; stroke:var(--ok); }
+  .dial circle.g1 { stroke-width:44; opacity:.05; }
+  .dial circle.g2 { stroke-width:32; opacity:.09; }
+  .dial circle.g3 { stroke-width:20; opacity:.16; }
+  .dial svg { overflow:visible; }
+  .needle { position:absolute; inset:0; transition:transform 7s cubic-bezier(.45,0,.25,1); will-change:transform; backface-visibility:hidden; }
+  .needle::before { content:""; position:absolute; left:50%; top:0; transform:translateX(-50%); width:2px; height:26px; border-radius:1px; background:#ff1010; }
+  .needle::after { content:""; position:absolute; left:50%; top:-10px; width:52px; height:52px; transform:translateX(-50%); background:radial-gradient(circle, rgba(255,40,40,.95) 0%, rgba(255,30,30,.5) 22%, rgba(255,0,0,.18) 45%, rgba(255,0,0,0) 68%); pointer-events:none; }
+  .dial .c { position:absolute; inset:0; display:grid; place-items:center; font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  .res { text-align:center; min-height:70px; display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .res .big { font-size:1.3rem; font-weight:700; }
+  .res .sub { color:var(--muted); font-size:.9rem; word-break:break-all; max-width:360px; }
+  .log { font-size:.8rem; color:var(--muted); max-height:100px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; }
+  .log div { padding-left:8px; border-left:2px solid var(--line); }
+  .log .ok { color:var(--ok); border-color:var(--ok); }
+  .log .bad { color:var(--bad); border-color:var(--bad); }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+  .prow { height:60px; width:100%; max-width:480px; }
+  .prow .cell { flex:0 0 74px; height:46px; margin:0 4px; font-size:.6rem; border-radius:8px; }
+  .prow .cell i { font-size:1.05rem; }
+  .tabs { display:flex; gap:6px; margin-top:12px; }
+  .tabs .mini, .chips .mini { flex:1; min-height:40px; }
+  .mini.on { border-color:var(--gold); color:var(--gold); }
+  .chips { grid-template-columns:repeat(5,1fr); gap:6px; margin-top:12px; }
+  .chips .mini { line-height:1.2; font-weight:700; }
+  .chips small { font-weight:400; color:var(--muted); }
+  .pager { display:flex; justify-content:flex-end; align-items:center; gap:10px; margin-top:12px; }
+  .pager .mini { min-width:52px; min-height:44px; font-size:1.3rem; }
+  @keyframes popIn { from { opacity:0; transform:translateY(10px) scale(.94); } to { opacity:1; transform:none; } }
+  @keyframes pulseW { 0% { transform:scale(1); } 50% { transform:scale(1.12); } 100% { transform:scale(1); } }
+  @keyframes shakeL { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
+  .res > * { animation: popIn .5s cubic-bezier(.2,.8,.2,1) both; }
+  .dial.win .c { animation: pulseW .7s ease-out 2; color: var(--ok); }
+  .dial.lose { animation: shakeL .45s ease; }
+  .case { transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease; }
+  .case:hover { transform: translateY(-2px); border-color: var(--gold); box-shadow: 0 8px 20px rgba(216,169,74,.12); }
+  .wm { position:fixed; top:6px; left:8px; font-size:9px; letter-spacing:.5px; color:#8fbcf5; text-shadow:0 0 6px rgba(110,170,255,.45), 0 0 12px rgba(110,170,255,.2); opacity:.7; pointer-events:none; z-index:90; }
+</style>
+</head>
+<body>
+<div class="wm">Ardugames</div>
+<main>
+  <header>
+    <div>
+      <h1>ArduCaser</h1>
+      <p class="note">Виртуальные монеты, без реальных денег</p>
+    </div>
+    <div class="balance"><b class="num" id="balance">0</b><span>монет</span></div>
+  </header>
+
+  <section class="panel row">
+    <div>
+      <div style="font-weight:600">Ежедневная награда</div>
+      <div class="note" id="dailyNote"></div>
+    </div>
+    <button class="btn" id="dailyBtn">Забрать 200</button>
+  </section>
+
+  <section class="panel">
+    <h2>Кейсы · показаны шансы и средняя стоимость</h2>
+    <div class="cases" id="cases"></div>
+    <div class="pager">
+      <button class="mini" id="prevP" aria-label="Назад">‹</button>
+      <span class="note" id="pageN"></span>
+      <button class="mini" id="nextP" aria-label="Вперёд">›</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Апгрейд</h2>
+    <div class="stage" id="stage"></div>
+    <div class="tabs" id="tabs"><button class="mini on" data-mode="mult">По множителю</button><button class="mini" data-mode="chance">По шансу</button></div>
+    <div class="chips" id="chips" style="display:none"><button class="mini" data-ch="75">75%<br><small>x1.2</small></button><button class="mini" data-ch="50">50%<br><small>x1.8</small></button><button class="mini" data-ch="30">30%<br><small>x3</small></button><button class="mini" data-ch="15">15%<br><small>x6</small></button><button class="mini" data-ch="10">10%<br><small>x9</small></button></div>
+    <div class="mult" id="multRow" style="flex-direction:column;align-items:stretch">
+      <div style="display:flex;justify-content:space-between;align-items:center"><label>Множитель</label><b id="multV">x2</b></div>
+      <div id="multBtns" style="display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin-top:8px"></div>
+      <input type="hidden" id="mult" value="2">
+    </div>
+    <div class="odds">
+      <div><b id="chanceV">—</b><span>шанс успеха</span></div>
+      <div><b id="winV">—</b><span>выигрыш</span></div>
+      <div><b id="evV">—</b><span>средняя стоимость</span></div>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px"><button class="btn" id="upgradeBtn" style="flex:1" disabled>Апгрейд</button><button class="mini" id="quickBtn" style="flex:1;min-height:42px" disabled>Быстро</button></div>
+    <p class="note" style="margin:8px 0 0">При неудаче скин пропадает. Шанс падает с ростом множителя.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Инвентарь</h2>
+    <div class="list" id="inv"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Статистика</h2>
+    <div class="stats">
+      <div><b id="spent">0</b><span>потрачено</span></div>
+      <div><b id="earned">0</b><span>получено</span></div>
+      <div><b id="net">0</b><span>к старту</span></div>
+      <div><b id="tries">0</b><span>бросков</span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Честность бросков · проверить можно в любой момент</h2>
+    <p class="note" style="margin:0 0 10px">Перед броском показывается хеш секрета. После броска секрет раскрывается. Нажмите «Проверить», чтобы убедиться, что результат совпадает.</p>
+    <div class="hist" id="hist"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Журнал</h2>
+    <div class="log" id="log"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  // Вымышленные предметы. Названия и иконки придуманы.
+  const CASES = [
+    { id:"dawn", name:"Рассветный", price:100, icon:"🌅", skins:[
+      { n:"Пепел", p:30, i:"🪨", c:60 }, { n:"Гром", p:60, i:"⚡", c:15 },
+      { n:"Лесной дозор", p:90, i:"🌲", c:10 }, { n:"Ледяной шпиль", p:180, i:"❄️", c:8 },
+      { n:"Звёздный клинок", p:300, i:"✨", c:6 }, { n:"Солнечный рог", p:900, i:"☀️", c:1 } ]},
+    { id:"night", name:"Полночный", price:250, icon:"🌙", skins:[
+      { n:"Туман", p:80, i:"🌫️", c:60 }, { n:"Сумрак", p:150, i:"🌑", c:15 },
+      { n:"Гарпун", p:260, i:"🔱", c:10 }, { n:"Призрак реки", p:450, i:"🐟", c:8 },
+      { n:"Ночная дуга", p:700, i:"🏹", c:6 }, { n:"Луна-волк", p:1800, i:"🐺", c:1 } ]},
+    { id:"forge", name:"Кузнечный", price:400, icon:"🔨", skins:[
+      { n:"Окалина", p:120, i:"🔥", c:60 }, { n:"Медный сплав", p:240, i:"🟠", c:15 },
+      { n:"Закал", p:380, i:"⚒️", c:10 }, { n:"Раскалённый край", p:650, i:"🗡️", c:8 },
+      { n:"Волна стали", p:1100, i:"🌊", c:6 }, { n:"Сердце горна", p:3000, i:"💎", c:1 } ]},
+    { id:"royal", name:"Королевский", price:800, icon:"👑", skins:[
+      { n:"Бронза двора", p:200, i:"🛡️", c:60 }, { n:"Серебряный герб", p:450, i:"🏅", c:15 },
+      { n:"Рубиновый шип", p:800, i:"💠", c:10 }, { n:"Изумрудный щит", p:1400, i:"🟢", c:8 },
+      { n:"Имперский орёл", p:2600, i:"🦅", c:6 }, { n:"Корона эпох", p:6000, i:"👑", c:1 } ]},,
+    { id:"sea", name:"Морской", price:150, icon:"⚓", skins:[
+      { n:"Солёный ветер", p:50, i:"🌬️", c:60 }, { n:"Компас штормов", p:110, i:"🧭", c:15 },
+      { n:"Жемчужная сеть", p:200, i:"🕸️", c:10 }, { n:"Глубинный шар", p:380, i:"🔮", c:8 },
+      { n:"Капитанская трость", p:700, i:"🎣", c:6 }, { n:"Трезубец бездны", p:2200, i:"🔱", c:1 } ]},
+    { id:"forest", name:"Лесной", price:300, icon:"🌳", skins:[
+      { n:"Опавший лист", p:70, i:"🍂", c:60 }, { n:"Мшистый камень", p:140, i:"🪵", c:15 },
+      { n:"Лисий след", p:260, i:"🦊", c:10 }, { n:"Совиный взор", p:480, i:"🦉", c:8 },
+      { n:"Древний дуб", p:900, i:"🌳", c:6 }, { n:"Сердце чащи", p:2500, i:"🍀", c:1 } ]},
+    { id:"space", name:"Космический", price:1500, icon:"🚀", skins:[
+      { n:"Метеоритная пыль", p:500, i:"☄️", c:60 }, { n:"Орбитальный щит", p:900, i:"🛰️", c:15 },
+      { n:"Лунный луч", p:1500, i:"🌙", c:10 }, { n:"Туманность", p:2600, i:"🌌", c:8 },
+      { n:"Чёрная дыра", p:4500, i:"🕳️", c:6 }, { n:"Сверхновая", p:12000, i:"💥", c:1 } ]},
+    { id:"fair", name:"Ярмарочный", price:60, icon:"🎪", skins:[
+      { n:"Бумажный змей", p:15, i:"🪁", c:60 }, { n:"Сахарная вата", p:30, i:"🍭", c:15 },
+      { n:"Медовая карамель", p:50, i:"🍯", c:10 }, { n:"Шатёр мечты", p:90, i:"🎪", c:8 },
+      { n:"Карусель", p:160, i:"🎠", c:6 }, { n:"Золотой билет", p:600, i:"🎫", c:1 } ]}
+  ];
+  // Дополнительные кейсы и скины: генерируются из пулов названий
+  (function addMany(count) {
+    const A = ["Лунный","Речной","Горный","Дневной","Ветреный","Полевой","Подземный","Северный","Южный","Осенний"];
+    const B = ["сейф","ящик","сундук","тайник"];
+    const PRE = ["Ржавый","Ночной","Золотой","Ледяной","Огненный","Теневой","Звёздный","Лесной","Морской","Пустынный","Кристальный","Грозовой","Туманный","Медный","Сапфировый","Изумрудный"];
+    const NOUN = ["клинок","рог","щит","дозор","шпиль","коготь","глаз","зуб","якорь","фонарь","молот","вихрь","клык","сокол","волк","змей"];
+    const ICONS = ["🗡️","🏹","🛡️","🔱","⚒️","🪓","🔮","💠","🌟","🔥","❄️","🌊","⚡","🌙","☀️","🐉"];
+    const CH = [60, 15, 10, 8, 6, 1], MUL = [0.5, 1.2, 2, 4, 8, 25];
+    const used = new Set(CASES.flatMap(c => c.skins.map(s => s.n)));
+    for (let i = 0; i < count; i++) {
+      const price = 60 + i * 80;
+      const skins = MUL.map((m, j) => {
+        const base = `${PRE[(i + j * 5) % 16]} ${NOUN[(i * 3 + j * 7) % 16]}`;
+        let name = base, k = 2;
+        while (used.has(name)) name = `${base} ${k++}`;
+        used.add(name);
+        return { n: name, p: Math.round(price * m), i: ICONS[(i + j) % 16], c: CH[j] };
+      });
+      CASES.push({ id: `gen${i}`, name: `${A[i % 10]} ${B[Math.floor(i / 10) % 4]} ${Math.floor(i / 40) + 1}`, price, icon: ICONS[i % 16], skins });
+    }
+  })(300);
+
+  const UPGRADE_CHANCE = { 2:50, 3:30, 4:22, 5:15, 6:12, 7:9, 8:7, 9:5, 10:4 };
+  const DAILY = 200, START = 1000, SELL_RATE = 0.8, KEY = "skin_forge_v2", HIST_MAX = 20;
+  const ALL = CASES.flatMap(c => c.skins);
+  const enc = new TextEncoder();
+
+  let state = { balance: START, inv: [], sel: [], nextId: 1, nonce: 1,
+                spent: 0, earned: 0, tries: 0, lastDaily: null, hist: [] };
+  let busy = false;
+  let casePage = 0;
+  const CASES_PER_PAGE = 4;
+  let upMode = "mult", upChance = 50;
+  const CHANCE_PRESETS = { 75: 1.2, 50: 1.8, 30: 3.0, 15: 6.0, 10: 9.0 };
+  function currentOdds() {
+    if (upMode === "chance") return { m: CHANCE_PRESETS[upChance], chance: upChance };
+    const m = +$("mult").value;
+    return { m, chance: UPGRADE_CHANCE[m] };
+  }
+
+  const $ = id => document.getElementById(id);
+  const fmt = n => new Intl.NumberFormat("ru-RU").format(Math.round(n));
+  const today = () => new Date().toDateString();
+  const short = s => s.slice(0, 10) + "…";
+
+  // ---------- Честные случайные числа ----------
+  function randomHex(bytes = 16) {
+    const a = new Uint8Array(bytes); crypto.getRandomValues(a);
+    return [...a].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  async function sha256Hex(text) {
+    const d = await crypto.subtle.digest("SHA-256", enc.encode(text));
+    return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  // Бросок = HMAC-SHA256(секрет, номер) → число в диапазоне [0, 100)
+  async function rollFrom(seed, nonce) {
+    const key = await crypto.subtle.importKey("raw", enc.encode(seed), { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
+    const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(String(nonce))));
+    const n = ((sig[0] << 24) | (sig[1] << 16) | (sig[2] << 8) | sig[3]) >>> 0;
+    return (n / 4294967296) * 100;
+  }
+  async function verify(rec) {
+    const hashOk = (await sha256Hex(rec.seed)) === rec.hash;
+    const rollOk = Math.abs((await rollFrom(rec.seed, rec.nonce)) - rec.roll) < 1e-9;
+    return hashOk && rollOk;
+  }
+
+  // Выбор предмета по броску
+  function pickByRoll(skins, r) {
+    let acc = 0;
+    for (const s of skins) { acc += s.c; if (r < acc) return s; }
+    return skins[skins.length - 1];
+  }
+  const expectedValue = skins => skins.reduce((sum, s) => sum + s.p * s.c, 0) / 100;
+
+  // Бросок: секрет, его хеш (показывается до броска), номер и результат
+  async function commitRoll() {
+    const seed = randomHex();
+    const hash = await sha256Hex(seed);
+    const nonce = state.nonce++;
+    const roll = await rollFrom(seed, nonce);
+    return { seed, hash, nonce, roll };
+  }
+
+  // ---------- Сохранение ----------
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (s && typeof s.balance === "number") state = Object.assign(state, s);
+      if (!Array.isArray(state.sel)) state.sel = [];
+    } catch (e) {}
+  }
+
+  function log(text, kind) {
+    const d = document.createElement("div");
+    if (kind) d.className = kind;
+    d.textContent = text;
+    $("log").prepend(d);
+    while ($("log").children.length > 40) $("log").lastChild.remove();
+  }
+
+  function addHist(rec) {
+    state.hist.unshift(rec);
+    state.hist = state.hist.slice(0, HIST_MAX);
+  }
+
+  // ---------- Отрисовка ----------
+  function updateDailyTimer() {
+    if (state.lastDaily !== today()) {
+      $("dailyNote").textContent = "Доступно сегодня";
+      return;
+    }
+    const next = new Date();
+    next.setHours(24, 0, 0, 0);
+    const left = Math.max(0, next - new Date());
+    const p = x => String(x).padStart(2, "0");
+    const h = Math.floor(left / 3600000), m = Math.floor(left / 60000) % 60, sec = Math.floor(left / 1000) % 60;
+    $("dailyNote").textContent = `Следующая награда через ${p(h)}:${p(m)}:${p(sec)}`;
+  }
+
+  function renderTop() {
+    $("balance").textContent = fmt(state.balance);
+    const can = state.lastDaily !== today();
+    $("dailyBtn").disabled = !can || busy;
+    $("dailyBtn").textContent = can ? "Забрать " + DAILY : "Получено";
+    $("spent").textContent = fmt(state.spent);
+    $("earned").textContent = fmt(state.earned);
+    const net = state.balance - START;
+    $("net").textContent = (net >= 0 ? "+" : "") + fmt(net);
+    $("tries").textContent = state.tries;
+  }
+
+  function renderCases() {
+    const pages = Math.max(1, Math.ceil(CASES.length / CASES_PER_PAGE));
+    casePage = Math.max(0, Math.min(casePage, pages - 1));
+    $("pageN").textContent = `${casePage + 1} / ${pages}`;
+    $("prevP").disabled = casePage === 0;
+    $("nextP").disabled = casePage >= pages - 1;
+    $("cases").innerHTML = "";
+    CASES.slice(casePage * CASES_PER_PAGE, casePage * CASES_PER_PAGE + CASES_PER_PAGE).forEach(c => {
+      const ev = expectedValue(c.skins);
+      const back = Math.round((ev / c.price) * 100);
+      const max = Math.min(10, Math.floor(state.balance / c.price));
+      const dis = n => (n < 1 || n > max || busy ? "disabled" : "");
+      const card = document.createElement("div");
+      card.className = "case";
+      card.innerHTML = `
+        <b>${c.icon} ${c.name}</b>
+        <span data-info style="color:var(--gold);cursor:pointer;font-size:.8rem">Скины и шансы ›</span>
+        <span class="price num">${fmt(c.price)} монет</span>
+        <span class="meta">Средняя стоимость: ${fmt(ev)} · возврат ~${back}%</span>
+        <span class="meta">Шанс лучшего: ${c.skins[c.skins.length - 1].c}%</span>
+        <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" style="flex:1" ${max < 1 || busy ? "disabled" : ""}>Открыть · до ${max}</button><button class="mini" data-quick style="flex:1;min-height:36px" ${max < 1 || busy ? "disabled" : ""}>⚡ ×${max}</button></div>`;
+      card.querySelector("button").onclick = () => showCountMenu(c);
+      card.querySelector("[data-info]").onclick = () => showCaseInfo(c);
+      card.querySelector("[data-quick]").onclick = () => showCountMenu(c, true);
+      $("cases").appendChild(card);
+    });
+  }
+
+  function selectedSkins() { return state.inv.filter(s => state.sel.includes(s.id)); }
+
+  function renderStage() {
+    const list = selectedSkins();
+    if (!list.length) {
+      $("stage").innerHTML = '<div class="box">＋</div><div class="sn">Скины не выбраны</div><div class="sm">Отметьте до 6 предметов в инвентаре</div>';
+      return;
+    }
+    const total = list.reduce((sum, x) => sum + x.p, 0);
+    const icons = list.map(x => `<span title="${x.n}">${x.i}</span>`).join("");
+    $("stage").innerHTML = `
+      <div class="box" style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;min-width:96px;min-height:96px;padding:10px;font-size:1.6rem">${icons}</div>
+      <div class="sn">Выбрано: ${list.length} из 6</div>
+      <div class="sm">Общая стоимость: ${fmt(total)} монет</div>`;
+  }
+
+  function renderUpgrade() {
+    const list = selectedSkins();
+    const { m, chance } = currentOdds();
+    document.querySelectorAll("#tabs [data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === upMode));
+    document.querySelectorAll("#chips [data-ch]").forEach(b => b.classList.toggle("on", +b.dataset.ch === upChance));
+    document.querySelectorAll("#multBtns [data-m]").forEach(b => b.classList.toggle("on", +b.dataset.m === +$("mult").value));
+    $("multRow").style.display = upMode === "mult" ? "" : "none";
+    $("chips").style.display = upMode === "chance" ? "grid" : "none";
+    const total = list.reduce((sum, x) => sum + x.p, 0);
+    $("multV").textContent = "x" + m;
+    $("chanceV").textContent = chance + "%";
+    $("winV").textContent = list.length ? fmt(total * m) : "—";
+    $("evV").textContent = list.length ? fmt(total * m * chance / 100) : "—";
+    $("upgradeBtn").disabled = !list.length || busy;
+    $("quickBtn").disabled = !list.length || busy;
+  }
+
+  function togglePick(id) {
+    if (busy) return;
+    if (state.sel.includes(id)) {
+      state.sel = state.sel.filter(x => x !== id);
+    } else if (state.sel.length >= 6) {
+      log("Можно выбрать не больше 6 скинов", "bad");
+      return;
+    } else {
+      state.sel.push(id);
+    }
+    save(); render();
+  }
+
+  function renderInv() {
+    const box = $("inv");
+    box.innerHTML = "";
+    if (!state.inv.length) {
+      box.innerHTML = '<div class="empty">Пусто. Откройте кейс.</div>';
+      return;
+    }
+    state.inv.forEach(s => {
+      const picked = state.sel.includes(s.id);
+      const row = document.createElement("div");
+      row.className = "item" + (picked ? " sel" : "");
+      row.innerHTML = `
+        <div class="l"><div class="ic">${s.i}</div>
+          <div style="min-width:0"><div class="n">${s.n}</div><div class="p num">${fmt(s.p)} монет</div></div></div>
+        <div class="acts">
+          <button class="mini" data-a="pick">${picked ? "Убрать" : "В апгрейд"}</button>
+          <button class="mini ok" data-a="sell">Продать ${fmt(s.p * SELL_RATE)}</button>
+        </div>`;
+      row.querySelector('[data-a="pick"]').onclick = () => togglePick(s.id);
+      row.querySelector('[data-a="sell"]').onclick = () => sell(s.id);
+      box.appendChild(row);
+    });
+  }
+
+  function renderHist() {
+    const box = $("hist");
+    box.innerHTML = "";
+    if (!state.hist.length) {
+      box.innerHTML = '<div class="empty">Бросков пока нет.</div>';
+      return;
+    }
+    state.hist.forEach(rec => {
+      const row = document.createElement("div");
+      row.innerHTML = `
+        <div><b>${rec.label}</b> → ${rec.result}</div>
+        <code>хеш: ${short(rec.hash)} · секрет: ${short(rec.seed)} · бросок №${rec.nonce}</code>
+        <div class="row"><span class="verdict" data-v></span>
+          <button class="mini" data-c>Проверить</button></div>`;
+      row.querySelector("[data-c]").onclick = async () => {
+        const ok = await verify(rec);
+        const v = row.querySelector("[data-v]");
+        v.textContent = ok ? "✓ Бросок подтверждён: хеш и результат совпадают" : "✗ Не совпало";
+        v.style.color = ok ? "var(--ok)" : "var(--bad)";
+      };
+      box.appendChild(row);
+    });
+  }
+
+  function render() {
+    renderTop(); renderCases(); renderStage(); renderUpgrade(); renderInv(); renderHist();
+  }
+
+  // ---------- Действия ----------
+  function claimDaily() {
+    if (state.lastDaily === today() || busy) return;
+    state.balance += DAILY; state.earned += DAILY; state.lastDaily = today();
+    save(); render();
+    log(`Ежедневная награда: +${DAILY}`, "ok");
+  }
+
+  function sell(id) {
+    if (busy) return;
+    const s = state.inv.find(x => x.id === id);
+    if (!s) return;
+    const price = Math.round(s.p * SELL_RATE);
+    state.balance += price; state.earned += price;
+    state.inv = state.inv.filter(x => x.id !== id);
+    state.sel = state.sel.filter(x => x !== id);
+    save(); render();
+    log(`Продано: ${s.n} за ${fmt(price)}`);
+  }
+
+  function openOverlay(html) {
+    const ov = document.createElement("div");
+    ov.className = "overlay";
+    ov.innerHTML = html;
+    document.body.appendChild(ov);
+    return ov;
+  }
+
+  // Обычный прокрут: постоянная скорость до 5-й секунды, затем плавная остановка
+  function spinTo(track, from, to, dur) {
+    const D = to - from;
+    const stopAt = (dur - 1) / dur;
+    const mid = from + D * (1 - 1 / 11);
+    track.animate([
+      { transform: `translate3d(${from}px,0,0)`, offset: 0, easing: "linear" },
+      { transform: `translate3d(${mid}px,0,0)`, offset: stopAt, easing: "cubic-bezier(.3,.5,.5,1)" },
+      { transform: `translate3d(${to}px,0,0)`, offset: 1 }
+    ], { duration: dur * 1000, fill: "forwards" });
+    track.style.transform = `translate3d(${to}px,0,0)`;
+  }
+
+  async function openCase(c, fast, after) {
+    if (busy || state.balance < c.price) return;
+    busy = true;
+    state.balance -= c.price; state.spent += c.price; state.tries++;
+    save(); render();
+
+    const rec = await commitRoll();
+    const won = pickByRoll(c.skins, rec.roll);
+
+    const ov = openOverlay(`
+      <h3>${c.icon} ${c.name}</h3>
+      <div class="reel"><div class="pointer"></div><div class="track" id="track"></div></div>
+      <div class="res" id="res"></div>`);
+
+    // Декорации ленты случайны и не влияют на результат: он задан броском выше
+    const track = ov.querySelector("#track");
+    const W = 106, TOTAL = 96, WIN_AT = 30;
+    for (let i = 0; i < TOTAL; i++) {
+      const s = i === WIN_AT ? won : c.skins[Math.floor(Math.random() * c.skins.length)];
+      const el = document.createElement("div");
+      el.className = "cell";
+      el.innerHTML = `<i>${s.i}</i>${s.n}<br>${fmt(s.p)}`;
+      track.appendChild(el);
+    }
+    const reelW = track.parentElement.clientWidth;
+    const endX = reelW / 2 - (WIN_AT * W + W / 2);
+    const fromX = endX - W * (fast ? 6 : 48);
+    if (fast) {
+      track.style.transform = `translate3d(${fromX}px,0,0)`;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        track.style.transition = "transform 1.4s cubic-bezier(.45,0,.25,1)";
+        track.style.transform = `translate3d(${endX}px,0,0)`;
+      }));
+    } else {
+      spinTo(track, fromX, endX, 7);
+    }
+
+    setTimeout(() => {
+      ov.querySelector("#res").innerHTML = `
+        <div class="big">${won.i} ${won.n}</div>
+        <div class="sub">${fmt(won.p)} монет</div>`;
+      const btn = document.createElement("button");
+      btn.className = "btn"; btn.textContent = "Забрать"; btn.style.marginTop = "8px";
+      if (fast) setTimeout(() => btn.click(), 700);
+      btn.onclick = () => {
+        state.inv.push({ id: state.nextId++, n: won.n, p: won.p, i: won.i });
+        addHist({ ...rec, label: `Кейс «${c.name}»`, result: won.n });
+        save(); ov.remove(); busy = false; render();
+        log(`Получено: ${won.n} (${c.name})`, "ok");
+        if (after) after();
+      };
+      ov.appendChild(btn);
+      btn.focus();
+    }, fast ? 1600 : 7700);
+  }
+
+  function showCaseInfo(c) {
+    const rows = [...c.skins].sort((a, b) => a.p - b.p).map(s => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%">
+        <span style="display:flex;align-items:center;gap:8px;min-width:0"><span style="font-size:1.2rem">${s.i}</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.n}</span></span>
+        <span style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"><b>${s.c}%</b><br><span class="note">${fmt(s.p)} монет</span></span>
+      </div>`).join("");
+    const ov = openOverlay(`
+      <h3>${c.icon} ${c.name}</h3>
+      <div class="note">Цена кейса: ${fmt(c.price)} монет · средняя стоимость: ${fmt(expectedValue(c.skins))}</div>
+      <div style="width:100%;max-width:420px;max-height:58vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px">${rows}</div>
+      <button class="btn" id="infoClose">Закрыть</button>`);
+    ov.querySelector("#infoClose").onclick = () => ov.remove();
+  }
+
+  function showCountMenu(c, fast) {
+    if (busy) return;
+    const max = Math.min(10, Math.floor(state.balance / c.price));
+    const nums = Array.from({ length: 10 }, (_, i) => i + 1)
+      .map(k => `<button class="mini" data-k="${k}" style="min-height:48px;font-size:1rem;font-weight:700" ${k > max ? "disabled" : ""}>${k}</button>`)
+      .join("");
+    const ov = openOverlay(`
+      <h3>${c.icon} ${c.name}</h3>
+      <div class="note">Можно открыть за раз: <b>${max}</b> · цена ${fmt(c.price)} монет</div>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:100%;max-width:340px">${nums}</div>
+      <button class="mini" id="cancelB" style="margin-top:8px">Отмена</button>`);
+    ov.querySelector("#cancelB").onclick = () => ov.remove();
+    ov.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
+      const n = +b.dataset.k;
+      ov.remove();
+      if (n === 1) openCase(c, fast); else openCasesParallel(c, n, fast);
+    });
+  }
+
+  async function openCasesParallel(c, n, fast) {
+    if (busy || n < 1 || state.balance < c.price * n) return;
+    busy = true;
+    state.balance -= c.price * n; state.spent += c.price * n; state.tries += n;
+    save(); render();
+
+    const rolls = [];
+    for (let k = 0; k < n; k++) {
+      const rec = await commitRoll();
+      rolls.push({ rec, won: pickByRoll(c.skins, rec.roll) });
+    }
+
+    const rowsHtml = rolls.map(() => '<div class="reel prow"><div class="pointer"></div><div class="track"></div></div>').join("");
+    const ov = openOverlay(`
+      <h3>${c.icon} ${c.name} × ${n}</h3>
+      <div style="width:100%;max-width:480px;max-height:62vh;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px">${rowsHtml}</div>
+      <div class="res" id="res"></div>`);
+
+    const tracks = [...ov.querySelectorAll(".prow .track")];
+    const W = 82, TOTAL = 96, WIN_AT = 30;
+    let maxDur = 0;
+    rolls.forEach(({ won }, k) => {
+      const track = tracks[k];
+      for (let i = 0; i < TOTAL; i++) {
+        const s = i === WIN_AT ? won : c.skins[Math.floor(Math.random() * c.skins.length)];
+        const el = document.createElement("div");
+        el.className = "cell";
+        el.innerHTML = `<i>${s.i}</i>${s.n}<br>${fmt(s.p)}`;
+        track.appendChild(el);
+      }
+      const rowW = track.parentElement.clientWidth;
+      const endX = rowW / 2 - (WIN_AT * W + W / 2);
+      const dur = fast ? 1.0 + k * 0.08 : 7;
+      maxDur = Math.max(maxDur, dur);
+      const fromX = endX - W * (fast ? 6 : 48);
+      if (fast) {
+        track.style.transform = `translate3d(${fromX}px,0,0)`;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          track.style.transition = `transform ${dur}s cubic-bezier(.16,1,.3,1)`;
+          track.style.transform = `translate3d(${endX}px,0,0)`;
+        }));
+      } else {
+        spinTo(track, fromX, endX, 7);
+      }
+    });
+
+    const total = rolls.reduce((sum, r) => sum + r.won.p, 0);
+    setTimeout(() => {
+      tracks.forEach(track => { track.children[WIN_AT].style.borderColor = "var(--ok)"; });
+      ov.querySelector("#res").innerHTML = `
+        <div class="big">${rolls.map(r => r.won.i).join(" ")}</div>
+        <div class="sub">Итого: ${fmt(total)} монет</div>`;
+      const btn = document.createElement("button");
+      btn.className = "btn"; btn.textContent = "Забрать всё"; btn.style.marginTop = "8px";
+      if (fast) setTimeout(() => btn.click(), 700);
+      btn.onclick = () => {
+        rolls.forEach(({ rec, won }) => {
+          state.inv.push({ id: state.nextId++, n: won.n, p: won.p, i: won.i });
+          addHist({ ...rec, label: `Кейс «${c.name}»`, result: won.n });
+        });
+        ov.remove(); busy = false; save(); render();
+        log(`Открыто кейсов: ${n} (${c.name}), получено на ${fmt(total)}`, "ok");
+      };
+      ov.appendChild(btn);
+      btn.focus();
+    }, maxDur * 1000 + 200);
+  }
+
+  async function upgrade(fast) {
+    const list = selectedSkins();
+    if (!list.length || busy) return;
+    busy = true;
+    const { m, chance } = currentOdds();
+    const base = list.reduce((sum, x) => sum + x.p, 0);
+    const label = list.map(x => x.n).join(", ");
+    state.tries++;
+    save(); render();
+
+    const rec = await commitRoll();
+    const win = rec.roll < chance;
+
+    const usedIds = list.map(x => x.id);
+    state.inv = state.inv.filter(x => !usedIds.includes(x.id));
+    state.sel = [];
+    let result = null;
+    if (win) {
+      const target = base * m;
+      const near = ALL.reduce((a, b) => Math.abs(b.p - target) < Math.abs(a.p - target) ? b : a);
+      result = { id: state.nextId++, n: near.n, p: Math.round(target), i: near.i };
+      state.inv.push(result);
+      state.sel = [result.id];
+      state.earned += result.p;
+    }
+
+    const zoneDeg = chance * 3.6;
+    const landDeg = win ? Math.random() * zoneDeg : zoneDeg + Math.random() * (360 - zoneDeg);
+    const angle = 360 * 5 + landDeg;
+    const r = 80, C = 2 * Math.PI * r, zone = C * chance / 100;
+
+    const ov = openOverlay(`
+      <h3>Апгрейд x${m} · ${list.length} шт.</h3>
+      <div class="dial">
+        <svg viewBox="0 0 180 180">
+          <circle class="bg" cx="90" cy="90" r="${r}"></circle>
+          <circle class="zone" cx="90" cy="90" r="${r}" stroke-dasharray="${zone} ${C}"></circle>
+        </svg>
+        <div class="needle" id="needle"></div>
+        <div class="c">${chance}%</div>
+      </div>
+      <div class="res" id="res"></div>`);
+
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      ov.querySelector("#needle").style.transition = fast ? "transform 1.4s cubic-bezier(.16,1,.3,1)" : "";
+      ov.querySelector("#needle").style.transform = `rotate(${angle}deg)`;
+    }));
+
+    setTimeout(() => {
+      ov.querySelector(".dial").classList.add(win ? "win" : "lose");
+      const res = ov.querySelector("#res");
+      res.innerHTML = win
+        ? `<div class="big" style="color:var(--ok)">Успех</div><div class="sub">${result.n}, ${fmt(result.p)} монет</div>`
+        : `<div class="big" style="color:var(--bad)">Неудача</div><div class="sub">${label}: потеряно</div>`;
+      const btn = document.createElement("button");
+      btn.className = "btn"; btn.textContent = "Далее"; btn.style.marginTop = "8px";
+      if (fast) setTimeout(() => btn.click(), 700);
+      btn.onclick = () => {
+        addHist({ ...rec, label: `Апгрейд x${m} (${label})`, result: win ? result.n : "потеряно" });
+        save(); ov.remove(); busy = false; render();
+        log(win ? `Апгрейд x${m}: ${result.n}` : `Апгрейд x${m}: ${label} потеряно`, win ? "ok" : "bad");
+      };
+      ov.appendChild(btn);
+      btn.focus();
+    }, fast ? 1600 : 7600);
+  }
+
+  function init() {
+    load();
+    $("dailyBtn").onclick = claimDaily;
+    const mb = $("multBtns");
+    for (let k = 2; k <= 10; k++) {
+      const b = document.createElement("button");
+      b.className = "mini"; b.dataset.m = k; b.textContent = "x" + k;
+      b.style.padding = "6px 0";
+      b.onclick = () => { $("mult").value = k; renderUpgrade(); };
+      mb.appendChild(b);
+    }
+    $("upgradeBtn").onclick = () => upgrade(false);
+    $("quickBtn").onclick = () => upgrade(true);
+    $("prevP").onclick = () => { casePage--; renderCases(); };
+    $("nextP").onclick = () => { casePage++; renderCases(); };
+    document.querySelectorAll("#tabs [data-mode]").forEach(b => b.onclick = () => { upMode = b.dataset.mode; renderUpgrade(); });
+    document.querySelectorAll("#chips [data-ch]").forEach(b => b.onclick = () => { upChance = +b.dataset.ch; renderUpgrade(); });
+    render();
+    setInterval(() => { updateDailyTimer(); renderTop(); }, 1000);
+    updateDailyTimer();
+    log("Добро пожаловать в кузницу.");
+  }
+  init();
+})();
+</script>
+</body>
+</html>
